@@ -42,6 +42,10 @@ class LGWebos(TV):
                     logger.info("need to confirm")
                 elif status == WebOSClient.REGISTERED:
                     logger.info("register success")
+                    # 在这里加：把 client_key 打到日志
+						client_key = self._store.get('client_key')
+						if client_key:
+						    logger.info("client_key: %s", client_key)
             return True
         except Exception as e:
             logger.error("error when generate key, {}".format(e))
