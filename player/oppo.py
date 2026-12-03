@@ -531,7 +531,10 @@ class Oppo(Player):
         real_path = media_path
         for mapping_path in self._mapping_path_list:
             media_prefix = mapping_path["Media"].rstrip("/")
-            target_prefix = ((mapping_path["NFS"] if self._use_nfs else mapping_path["SMB"]) or "").rstrip("/")
+            target = mapping_path["NFS"] if self._use_nfs else mapping_path["SMB"]
+            if not target:
+                continue  # 跳过没有目标路径的映射
+            target_prefix = target.rstrip("/")
             #target_prefix = (mapping_path["NFS"] if self._use_nfs else mapping_path["SMB"]).rstrip("/")
             # 按路径段匹配：media_path 必须以 media_prefix 开头，且后面紧跟 / 或结束
             if real_path == media_prefix or real_path.startswith(media_prefix + "/"):
