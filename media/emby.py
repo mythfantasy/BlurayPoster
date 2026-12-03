@@ -254,76 +254,6 @@ class Emby(Media):
                     return
                 self._play_item = None
 
-                
-        def _get_all_sessions(self):
-        """
-        获取所有session
-        """
-        try:
-            self._block_sessions.clear()
-            self._session = None
-            if len(self._block_devices) <= 0:
-                return True
-            url = "{}/emby/Sessions".format(self._host)
-            headers = self._get_headers()
-            res = requests.get(url=url, headers=headers)
-            if res.status_code == 200:
-                logger.debug("get sessions successfully")
-                result = res.json()
-                for session in result:
-                    device_name = session.get("DeviceName")
-                    device_id = session.get("DeviceId")
-                    if device_name in self._block_devices:
-                        self._block_sessions.append(session)
-                    elif device_id == self._device_id and session.get("Client") == self._client:
-                        self._session = session
-                    elif device_name == self._device and self._session is None:
-                        self._session = session
-                if len(self._block_sessions) < len(self._block_devices):
-                    logger.warning("not all block devices find their sessions")
-                return self._session is not None
-            else:
-                logger.error(f"Failed to get sessions: {res.status_code} {res.text}")
-        except Exception as e:
-            logger.error(f"Exception during get sessions: {e}")
-        return False
-
-    def _session_playing_stop(self, session):
-        """
-        阻止session播放（针对 LG TV 等支持远程控制的客户端发送 Back 指令）
-        """
-        session_id = session["Id"]
-        device_name = session.get("DeviceName", "Unknown")
-        headers = self._get_headers()
-        try:
-            supported_commands = session.get("SupportedCommands", [])
-            if session.get("SupportsRemoteControl") and "Back" in supported_commands:
-                url = "{}/emby/Sessions/{}/Command".format(self._host, session_id)
-                body = {
-                    "Name": "Back",
-                    "ControllingUserId": self._user_id
-                }
-                res = requests.post(url=url, headers=headers, json=body)
-                if res.status_code == 204:
-                    logger.info(f"Sent 'Back' command to {device_name} successfully")
-                    return True
-
-            url = "{}/emby/Sessions/{}/Playing/Stop".format(self._host, session_id)
-            body = {
-                "Command": "Stop",
-                "SeekPositionTicks": 0,
-                "ControllingUserId": "string"
-            }
-            res = requests.post(url=url, headers=headers, json=body)
-            if res.status_code == 204:
-                logger.debug("media play stop successfully")
-                return True
-            else:
-                logger.error(f"Failed to stop play media: {res.status_code} {res.text}")
-        except Exception as e:
-            logger.error(f"Exception during stop media: {e}")
-        return False
-        
     def _get_all_sessions(self):
         """
         获取所有session
@@ -392,6 +322,8 @@ class Emby(Media):
         except Exception as e:
             logger.error(f"Exception during stop media: {e}")
         return False
+        
+
 
     def _session_playing(self, session_id):
         """
