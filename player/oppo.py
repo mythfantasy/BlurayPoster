@@ -530,8 +530,12 @@ class Oppo(Player):
                       replace("\\", "/").replace("//", "/"))
         real_path = media_path
         for mapping_path in self._mapping_path_list:
-            real_path = real_path.replace(mapping_path["Media"], mapping_path["NFS"], 1) if self._use_nfs \
-                else real_path.replace(mapping_path["Media"], mapping_path["SMB"], 1)
+            media_prefix = mapping_path["Media"].rstrip("/")
+            target_prefix = (mapping_path["NFS"] if self._use_nfs else mapping_path["SMB"]).rstrip("/")
+            # 按路径段匹配：media_path 必须以 media_prefix 开头，且后面紧跟 / 或结束
+            if real_path == media_prefix or real_path.startswith(media_prefix + "/"):
+                real_path = target_prefix + real_path[len(media_prefix):]
+                break  # 匹配到一条就停止，避免二次替换
         real_path = real_path.replace("//", "/")
         logger.debug("transfer path, from: {}, to: {}".format(media_path, real_path))
         sever, folder, file = self.extract_path_parts(real_path)
