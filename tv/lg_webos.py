@@ -28,7 +28,6 @@ class LGWebos(TV):
             self._current_app_id = None
         except Exception as e:
             raise TVException(e)
-
     def _get_key(self):
         """
         生成key
