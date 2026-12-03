@@ -29,7 +29,7 @@ class LGWebos(TV):
         except Exception as e:
             raise TVException(e)
 			
-def _get_key(self):
+   def _get_key(self):
     """
     生成key
     :return:
@@ -42,18 +42,19 @@ def _get_key(self):
                 logger.info("need to confirm")
             elif status == WebOSClient.REGISTERED:
                 logger.info("register success")
-        
-        # 循环结束后，检查是否拿到了 key
+
+        # 循环结束后检查 key
         client_key = self._store.get('client_key')
         if client_key:
             logger.info("client_key: %s", client_key)
         else:
-            logger.warning("WARNING: client_key not found in store! Did you confirm on the TV?")
-            
+            logger.warning("WARNING: client_key not found! Did you confirm on the TV?")
+
         return True
     except Exception as e:
         logger.error("error when generate key, {}".format(e))
         return False
+		  
     def _change_hdmi(self, hdmi):
         client = WebOSClient(self._ip, secure=True)
         general_new_key = False
