@@ -44,6 +44,7 @@ class Emby(Media):
             self._ws_thread = None
             self._play_item = None
             self._played_info = {}
+            self._is_playing = False
         except Exception as e:
             raise MediaException(e)
 
@@ -227,13 +228,13 @@ class Emby(Media):
     def _handle_user_data_change(self, data):
         """
         处理播放用户数据
-        :param data:
-        :return:
         """
+        if self._is_playing:
+            return
+
         if self._user_id == data["UserId"]:
             user_data_list = data["UserDataList"]
             user_data = user_data_list[0]
-            # 防止重复播放
             if (user_data["ItemId"] in self._played_info
                     and time.time() - self._played_info[user_data["ItemId"]] <= self._repeat_filter_timeout):
                 self.on_message("Warning", "{}s 内不允许播放相同的影片".format(self._repeat_filter_timeout))
@@ -253,10 +254,10 @@ class Emby(Media):
                     return
                 self._play_item = None
 
-    def _get_all_sessions(self):
+                
+        def _get_all_sessions(self):
         """
         获取所有session
-        :return:
         """
         try:
             self._block_sessions.clear()
@@ -270,13 +271,14 @@ class Emby(Media):
                 logger.debug("get sessions successfully")
                 result = res.json()
                 for session in result:
-                    for block_session in self._block_devices:
-                        if session["DeviceName"] == block_session:
-                            self._block_sessions.append(session)
-                            break
-                        elif session["DeviceName"] == self._device:
-                            self._session = session
-                            break
+                    device_name = session.get("DeviceName")
+                    device_id = session.get("DeviceId")
+                    if device_name in self._block_devices:
+                        self._block_sessions.append(session)
+                    elif device_id == self._device_id and session.get("Client") == self._client:
+                        self._session = session
+                    elif device_name == self._device and self._session is None:
+                        self._session = session
                 if len(self._block_sessions) < len(self._block_devices):
                     logger.warning("not all block devices find their sessions")
                 return self._session is not None
@@ -286,21 +288,103 @@ class Emby(Media):
             logger.error(f"Exception during get sessions: {e}")
         return False
 
-    def _session_playing_stop(self, session_id):
+    def _session_playing_stop(self, session):
         """
-        阻止session播放
-        :return:
+        阻止session播放（针对 LG TV 等支持远程控制的客户端发送 Back 指令）
         """
+        session_id = session["Id"]
+        device_name = session.get("DeviceName", "Unknown")
+        headers = self._get_headers()
         try:
+            supported_commands = session.get("SupportedCommands", [])
+            if session.get("SupportsRemoteControl") and "Back" in supported_commands:
+                url = "{}/emby/Sessions/{}/Command".format(self._host, session_id)
+                body = {
+                    "Name": "Back",
+                    "ControllingUserId": self._user_id
+                }
+                res = requests.post(url=url, headers=headers, json=body)
+                if res.status_code == 204:
+                    logger.info(f"Sent 'Back' command to {device_name} successfully")
+                    return True
+
             url = "{}/emby/Sessions/{}/Playing/Stop".format(self._host, session_id)
-            headers = self._get_headers()
             body = {
                 "Command": "Stop",
                 "SeekPositionTicks": 0,
                 "ControllingUserId": "string"
             }
             res = requests.post(url=url, headers=headers, json=body)
-            if res. status_code == 204:
+            if res.status_code == 204:
+                logger.debug("media play stop successfully")
+                return True
+            else:
+                logger.error(f"Failed to stop play media: {res.status_code} {res.text}")
+        except Exception as e:
+            logger.error(f"Exception during stop media: {e}")
+        return False
+        
+    def _get_all_sessions(self):
+        """
+        获取所有session
+        """
+        try:
+            self._block_sessions.clear()
+            self._session = None
+            if len(self._block_devices) <= 0:
+                return True
+            url = "{}/emby/Sessions".format(self._host)
+            headers = self._get_headers()
+            res = requests.get(url=url, headers=headers)
+            if res.status_code == 200:
+                logger.debug("get sessions successfully")
+                result = res.json()
+                for session in result:
+                    device_name = session.get("DeviceName")
+                    device_id = session.get("DeviceId")
+                    if device_name in self._block_devices:
+                        self._block_sessions.append(session)
+                    elif device_id == self._device_id and session.get("Client") == self._client:
+                        self._session = session
+                    elif device_name == self._device and self._session is None:
+                        self._session = session
+                if len(self._block_sessions) < len(self._block_devices):
+                    logger.warning("not all block devices find their sessions")
+                return self._session is not None
+            else:
+                logger.error(f"Failed to get sessions: {res.status_code} {res.text}")
+        except Exception as e:
+            logger.error(f"Exception during get sessions: {e}")
+        return False
+
+    def _session_playing_stop(self, session):
+        """
+        阻止session播放（针对 LG TV 等支持远程控制的客户端发送 Back 指令）
+        """
+        session_id = session["Id"]
+        device_name = session.get("DeviceName", "Unknown")
+        headers = self._get_headers()
+        try:
+            supported_commands = session.get("SupportedCommands", [])
+            if session.get("SupportsRemoteControl") and "Back" in supported_commands:
+                url = "{}/emby/Sessions/{}/Command".format(self._host, session_id)
+                body = {
+                    "Name": "Back",
+                    "ControllingUserId": self._user_id
+                }
+                res = requests.post(url=url, headers=headers, json=body)
+                if res.status_code == 204:
+                    logger.info(f"Sent 'Back' command to {device_name} successfully")
+                    return True
+
+            url = "{}/emby/Sessions/{}/Playing/Stop".format(self._host, session_id)
+            body = {
+                "Command": "Stop",
+                "SeekPositionTicks": 0,
+                "ControllingUserId": "string"
+            }
+            res = requests.post(url=url, headers=headers, json=body)
+            if res.status_code == 204:
                 logger.debug("media play stop successfully")
                 return True
             else:
@@ -454,11 +538,10 @@ class Emby(Media):
         except Exception as e:
             logger.error(f"Exception during send message: {e}")
         return False
-
+        
     def _run_player(self):
         """
         调用player播放器
-        :return:
         """
         if self._player is None:
             logger.error("no player is ready")
@@ -466,16 +549,13 @@ class Emby(Media):
         if self._play_item is None:
             logger.error("no video info")
             return False
-        # 阻止正在串流的播放
         if self._get_all_sessions() is not True:
             return False
         for block_session in self._block_sessions:
-            self._session_playing_stop(block_session["Id"])
-        # 播放
+            self._session_playing_stop(block_session)
         return self._player.play(self._play_item["Path"], self._play_item["Container"],
                                  self.on_message, self.on_play_begin,
                                  self.on_play_in_progress, self.on_play_end)
-
     def _connect(self):
         """
         连接Emby服务器
@@ -506,6 +586,7 @@ class Emby(Media):
         :param kwargs:
         :return:
         """
+        self._is_playing = True
         # 记录下此时的播放时间
         self._played_info[self._play_item["Id"]] = time.time()
         for block_session in self._block_sessions:
@@ -542,6 +623,7 @@ class Emby(Media):
         :return:
         """
         # 删掉播放很久的影片信息
+        self._is_playing = False
         played_info_copy = self._played_info.copy()
         now_time = time.time()
         for item_id, last_played_time in played_info_copy.items():
