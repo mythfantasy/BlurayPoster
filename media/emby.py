@@ -283,7 +283,7 @@ class Emby(Media):
                         self._session = session
                 if len(self._block_sessions) < len(self._block_devices):
                     logger.warning("not all block devices find their sessions")
-                return self._session is not None
+                return True
             else:
                 logger.error(f"Failed to get sessions: {res.status_code} {res.text}")
         except Exception as e:
@@ -314,7 +314,7 @@ class Emby(Media):
             body = {
                 "Command": "Stop",
                 "SeekPositionTicks": 0,
-                "ControllingUserId": "string"
+                "ControllingUserId": self._user_id
             }
             res = requests.post(url=url, headers=headers, json=body)
             if res.status_code == 204:
@@ -414,8 +414,7 @@ class Emby(Media):
                 "PositionTicks": position_ticks,
                 "PlayMethod": "DirectPlay",
                 "RepeatMode": "RepeatNone",
-                "EventName": "timeupdate",
-                "ControllingUserId": self._user_id
+                "EventName": "timeupdate"
             }
             res = requests.post(url=url, headers=headers, json=body)
             if res.status_code == 204:
