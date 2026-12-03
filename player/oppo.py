@@ -484,16 +484,16 @@ class Oppo(Player):
         等待获取所有协议和目录
         :return:
         """
-        while True:
-            try:
-                if self._open_oppo_http() is True and self._sign_in() is True:
-                    device_list = self._get_device_list()
-                    if device_list is not None and len(device_list) > 0:
-                        self._device_list = device_list
-            except Exception as e:
-                logger.error(f"get device_list exception, error: {e}")
-            finally:
-                time.sleep(5)
+        #while True:
+        try:
+            if self._open_oppo_http() is True and self._sign_in() is True:
+                device_list = self._get_device_list()
+                if device_list is not None and len(device_list) > 0:
+                    self._device_list = device_list
+        except Exception as e:
+            logger.error(f"get device_list exception, error: {e}")
+            #finally:
+            #    time.sleep(5)
 
     def start_before(self, **kwargs):
         """
