@@ -1,3 +1,5 @@
+修正LG WebOS电视时，log中没有记录TV key的问题
+
 # BlurayPoster
 **给你的蓝光机加上海报墙**
 
@@ -56,7 +58,7 @@ docker run -itd \
     -e 'UMASK=000' \
     -e 'TZ=Asia/Shanghai' \
     --restart unless-stopped \
-    whitebrise/blurayposter:latest
+    mythfantasy/blurayposter:latest
 ```
 
 ##### docker-compose
@@ -65,7 +67,7 @@ version: '3.8'
 
 services:
     blurayposter:
-        image: whitebrise/blurayposter:latest
+        image: mythfantasy/blurayposter:latest
         container_name: blurayposter
         logging:
             driver: "json-file"
