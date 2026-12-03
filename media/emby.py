@@ -118,8 +118,11 @@ class Emby(Media):
         try:
             url = "{}/emby/Items".format(self._host)
             headers = self._get_headers()
-            body = "Fields=Path,MediaStreams&Ids={}".format(item_ids)
-            res = requests.get(url=url, headers=headers, params=body)
+            # 2. 查影片能成功（否则流程提前结束，Back 发不出去）
+            params = {"Fields": "Path,MediaStreams", "Ids": item_ids}
+            res = requests.get(url=url, headers=headers, params=params)
+            #body = "Fields=Path,MediaStreams&Ids={}".format(item_ids)
+            #res = requests.get(url=url, headers=headers, params=body)
             if res.status_code == 200:
                 return res.json()
         except Exception as e:
@@ -163,7 +166,7 @@ class Emby(Media):
                     on_error=self._on_ws_error,
                     on_close=self._on_ws_close,
                     on_open=self._on_ws_open,
-                    header=self._get_headers
+                    header=self._get_headers()
                 )
 
                 logger.info("尝试连接 WebSocket...")
@@ -353,6 +356,7 @@ class Emby(Media):
         except Exception as e:
             logger.error(f"Exception during notify emby the movie start: {e}")
         return False
+        return True     # _get_all_sessions 末尾
 
     def _session_play_progress(self, session_id, position_ticks, total_ticks, is_paused=False, is_muted=False):
         """
@@ -410,7 +414,8 @@ class Emby(Media):
                 "PositionTicks": position_ticks,
                 "PlayMethod": "DirectPlay",
                 "RepeatMode": "RepeatNone",
-                "EventName": "timeupdate"
+                "EventName": "timeupdate",
+                "ControllingUserId": self._user_id
             }
             res = requests.post(url=url, headers=headers, json=body)
             if res.status_code == 204:
