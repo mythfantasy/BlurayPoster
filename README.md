@@ -1,4 +1,4 @@
-修正LG WebOS电视时，log中没有记录TV key的问题
+修正LG WebOS电视时，log中没有记录TV key的问题，仅编译了linux/arm64版本
 
 # BlurayPoster
 **给你的蓝光机加上海报墙**
