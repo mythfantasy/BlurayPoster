@@ -356,7 +356,6 @@ class Emby(Media):
         except Exception as e:
             logger.error(f"Exception during notify emby the movie start: {e}")
         return False
-        return True     # _get_all_sessions 末尾
 
     def _session_play_progress(self, session_id, position_ticks, total_ticks, is_paused=False, is_muted=False):
         """
