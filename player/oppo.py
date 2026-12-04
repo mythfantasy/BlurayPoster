@@ -491,18 +491,11 @@ class Oppo(Player):
             #finally:
             #    time.sleep(5)
 
-    def start_before(self, **kwargs):
+        def start_before(self, **kwargs):
         """
         启动前
         :return:
         """
-        # 路径标准化检查(对可能存在的特殊路径处理)
-        for mapping_path in self._mapping_path_list:
-            if len(mapping_path["Media"]) > 0 and mapping_path["Media"][-1] == "/":
-                if self._use_nfs and mapping_path["NFS"][-1] != "/":
-                    mapping_path["NFS"] += "/"
-                if self._use_nfs is not True and mapping_path["SMB"][-1] != "/":
-                    mapping_path["SMB"] += "/"
         thread = threading.Thread(target=self._wait_for_get_device_list)
         thread.daemon = True
         thread.start()
@@ -510,44 +503,44 @@ class Oppo(Player):
     def play(self, media_path: str, container, on_message, on_play_begin, on_play_in_progress, on_play_end, **kwargs):
         """
         播放影片
-        :param media_path:
-        :param container:
-        :param on_message:
-        :param on_play_begin:
-        :param on_play_in_progress:
-        :param on_play_end:
-        :param kwargs:
-        :return:
         """
         if self._play_status >= 0:
             return on_message("Notification", "movie is playing or prepare to playing, wait!")
-        # 转换目录
-        media_path = (media_path.replace('\\\\', '\\').
-                      replace("\\", "/").replace("//", "/"))
+
+        # 统一分隔符与连续斜杠
+        media_path = "/".join(p for p in media_path.replace("\\", "/").split("/") if p)
+        if not media_path.startswith("/"):
+            media_path = "/" + media_path
+
         real_path = media_path
-        for mapping_path in self._mapping_path_list:
-            media_prefix = mapping_path["Media"].rstrip("/")
-            target = mapping_path["NFS"] if self._use_nfs else mapping_path["SMB"]
-            if not target:
-                continue  # 跳过没有目标路径的映射
-            target_prefix = target.rstrip("/")
-            #target_prefix = (mapping_path["NFS"] if self._use_nfs else mapping_path["SMB"]).rstrip("/")
-            # 按路径段匹配：media_path 必须以 media_prefix 开头，且后面紧跟 / 或结束
+        for mapping_path in (self._mapping_path_list or []):
+            raw_media = mapping_path.get("Media", "")
+            target = mapping_path.get("NFS", "") if self._use_nfs else mapping_path.get("SMB", "")
+            if not raw_media or not target:
+                continue
+
+            media_prefix = "/" + "/".join(p for p in raw_media.replace("\\", "/").split("/") if p)
+            target_prefix = "/" + "/".join(p for p in target.replace("\\", "/").split("/") if p)
+
             if real_path == media_prefix or real_path.startswith(media_prefix + "/"):
                 real_path = target_prefix + real_path[len(media_prefix):]
-                break  # 匹配到一条就停止，避免二次替换
-        real_path = real_path.replace("//", "/")
+                break
+
         logger.debug("transfer path, from: {}, to: {}".format(media_path, real_path))
-        sever, folder, file = self.extract_path_parts(real_path)
-                sever, folder, file = self.extract_path_parts(real_path)
+
+        try:
+            sever, folder, file = self.extract_path_parts(real_path)
+        except PlayerException as e:
+            return on_message("Error", str(e))
+
         if self._force_mount_path:
-            # 清洗配置中可能多余的首尾斜杠
             clean_force = self._force_mount_path.replace("\\", "/").strip("/")
-            # 仅在路径段完全匹配时才拆分
             if folder == clean_force or folder.startswith(clean_force + "/"):
                 remain_path = folder[len(clean_force):].lstrip("/")
                 file = f"{remain_path}/{file}" if remain_path else file
                 folder = clean_force
+
+        logger.debug("curt path, sever: {}, folder: {}, file: {}".format(sever, folder, file))
 
         if self._use_nfs is True:
             login_result = self._login_nfs(sever)
@@ -556,7 +549,7 @@ class Oppo(Player):
             mount_result = self._mount_nfs_shared_folder(sever, folder)
             if mount_result is not True:
                 return on_message("Error", "cannot mount nfs folder, {}".format(mount_result))
-            time.sleep(0.5)  # 等待 OPPO 底层 NFS 挂载就绪，避免立刻起播报错
+            time.sleep(0.5)
         else:
             login_result = self._login_samba_with_out_id(sever)
             if login_result is not True:
@@ -572,16 +565,16 @@ class Oppo(Player):
                     mount_info += ", " + str(mount_result)
             if used_key is None:
                 return on_message("Error", "cannot mount smb folder{}".format(mount_info))
-            # 用过的key移到队尾
             self._auth.remove(used_key)
             self._auth.append(used_key)
+
         if container != "bluray":
             if not self._play_normal_file(self._use_nfs, file):
                 return on_message("Error", "cannot play normal file, {}".format(media_path))
         else:
-            if not self._check_folder_has_bdmv(self._use_nfs, file):
+            if not self._check_folder_has_bdmv(self._use_nfs, file.strip("/")):
                 return on_message("Error", "cannot play bdmv folder, {}".format(media_path))
-        # 开始播放并监控播放进度
+
         self._on_message = on_message
         self._on_play_begin = on_play_begin
         self._on_play_in_progress = on_play_in_progress
