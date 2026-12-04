@@ -45,6 +45,9 @@ class Emby(Media):
             self._play_item = None
             self._played_info = {}
             self._is_playing = False
+            # HTTP 请求超时控制: (连接超时秒数, 读取超时秒数)
+            self._http_timeout = (5, 10)
+            self._command_timeout = (5, 5)
         except Exception as e:
             raise MediaException(e)
 
@@ -73,7 +76,7 @@ class Emby(Media):
                 "Username": self._user_name,
                 "Pw": self._password
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._http_timeout)
             if res.status_code == 200:
                 result = res.json()
                 self._access_token = result["AccessToken"]
@@ -101,7 +104,7 @@ class Emby(Media):
                 "SupportsMediaControl": True,
                 "SupportedCommands": ["Play", "Pause", "Stop"]
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._http_timeout)
             if res.status_code == 204:
                 logger.debug("Device registered successfully")
             else:
@@ -118,15 +121,14 @@ class Emby(Media):
         try:
             url = "{}/emby/Items".format(self._host)
             headers = self._get_headers()
-            # 2. 查影片能成功（否则流程提前结束，Back 发不出去）
             params = {"Fields": "Path,MediaStreams", "Ids": item_ids}
-            res = requests.get(url=url, headers=headers, params=params)
-            #body = "Fields=Path,MediaStreams&Ids={}".format(item_ids)
-            #res = requests.get(url=url, headers=headers, params=body)
+            res = requests.get(url=url, headers=headers, params=params, timeout=self._http_timeout)
             if res.status_code == 200:
                 return res.json()
+            else:
+                logger.error(f"Failed to query item: {res.status_code} {res.text}")
         except Exception as e:
-            logger.error(f"Exception during device registration: {e}")
+            logger.error(f"Exception during query item: {e}")
 
     def _on_ws_message(self, ws, message):
         try:
@@ -231,6 +233,8 @@ class Emby(Media):
     def _handle_user_data_change(self, data):
         """
         处理播放用户数据
+        :param data:
+        :return:
         """
         if self._is_playing:
             return
@@ -238,6 +242,7 @@ class Emby(Media):
         if self._user_id == data["UserId"]:
             user_data_list = data["UserDataList"]
             user_data = user_data_list[0]
+            # 防止重复播放
             if (user_data["ItemId"] in self._played_info
                     and time.time() - self._played_info[user_data["ItemId"]] <= self._repeat_filter_timeout):
                 self.on_message("Warning", "{}s 内不允许播放相同的影片".format(self._repeat_filter_timeout))
@@ -260,6 +265,7 @@ class Emby(Media):
     def _get_all_sessions(self):
         """
         获取所有session
+        :return:
         """
         try:
             self._block_sessions.clear()
@@ -268,7 +274,7 @@ class Emby(Media):
                 return True
             url = "{}/emby/Sessions".format(self._host)
             headers = self._get_headers()
-            res = requests.get(url=url, headers=headers)
+            res = requests.get(url=url, headers=headers, timeout=self._http_timeout)
             if res.status_code == 200:
                 logger.debug("get sessions successfully")
                 result = res.json()
@@ -292,41 +298,63 @@ class Emby(Media):
 
     def _session_playing_stop(self, session):
         """
-        阻止session播放（针对 LG TV 等支持远程控制的客户端发送 Back 指令）
+        阻止session播放。
+        优先发送 Back（针对 LG TV 等支持远程控制的客户端），
+        失败时回退到 Playing/Stop（手机/通用客户端）。
+        所有请求均设置 timeout，避免手机端网络异常时卡死。
         """
         session_id = session["Id"]
         device_name = session.get("DeviceName", "Unknown")
         headers = self._get_headers()
-        try:
-            supported_commands = session.get("SupportedCommands", [])
-            if session.get("SupportsRemoteControl") and "Back" in supported_commands:
+
+        # ---------- 优先尝试 Back ----------
+        supported_commands = session.get("SupportedCommands", [])
+        has_permission = session.get("HasPermission", {})
+        remote_control_allowed = (session.get("SupportsRemoteControl")
+                                  or has_permission.get("RemoteControl", False))
+
+        if remote_control_allowed and "Back" in supported_commands:
+            try:
                 url = "{}/emby/Sessions/{}/Command".format(self._host, session_id)
                 body = {
                     "Name": "Back",
                     "ControllingUserId": self._user_id
                 }
-                res = requests.post(url=url, headers=headers, json=body)
+                res = requests.post(url=url, headers=headers, json=body, timeout=self._command_timeout)
                 if res.status_code == 204:
                     logger.info(f"Sent 'Back' command to {device_name} successfully")
                     return True
+                logger.warning(
+                    f"Back command to {device_name} returned {res.status_code}, fallback to Stop"
+                )
+            except requests.exceptions.Timeout:
+                logger.warning(f"Back to {device_name} timed out, fallback to Stop")
+            except requests.exceptions.ConnectionError as e:
+                logger.warning(f"Back to {device_name} connection error: {e}, fallback to Stop")
+            except Exception as e:
+                logger.warning(f"Back to {device_name} failed: {e}, fallback to Stop")
 
+        # ---------- 回退 Stop ----------
+        try:
             url = "{}/emby/Sessions/{}/Playing/Stop".format(self._host, session_id)
             body = {
                 "Command": "Stop",
                 "SeekPositionTicks": 0,
                 "ControllingUserId": self._user_id
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._command_timeout)
             if res.status_code == 204:
-                logger.debug("media play stop successfully")
+                logger.debug(f"Stop sent to {device_name} successfully")
                 return True
             else:
                 logger.error(f"Failed to stop play media: {res.status_code} {res.text}")
+        except requests.exceptions.Timeout:
+            logger.error(f"Stop to {device_name} timed out")
+        except requests.exceptions.ConnectionError as e:
+            logger.error(f"Stop to {device_name} connection error: {e}")
         except Exception as e:
             logger.error(f"Exception during stop media: {e}")
         return False
-        
-
 
     def _session_playing(self, session_id):
         """
@@ -347,7 +375,7 @@ class Emby(Media):
                 "PlayMethod": "DirectPlay",
                 "RepeatMode": "RepeatNone"
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._http_timeout)
             if res.status_code == 204:
                 logger.debug("notify emby the movie start successfully")
                 return True
@@ -382,7 +410,7 @@ class Emby(Media):
                 "RepeatMode": "RepeatNone",
                 "EventName": "timeupdate"
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._http_timeout)
             if res.status_code == 204:
                 logger.debug("media report progress successfully")
                 return True
@@ -415,7 +443,7 @@ class Emby(Media):
                 "RepeatMode": "RepeatNone",
                 "EventName": "timeupdate"
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._http_timeout)
             if res.status_code == 204:
                 logger.debug("notify emby the movie stopped successfully")
                 return True
@@ -434,9 +462,9 @@ class Emby(Media):
             url = "{}/emby/Users/{}/PlayedItems/{}".format(self._host, self._user_id, self._play_item["Id"])
             headers = self._get_headers()
             if watched:
-                res = requests.post(url=url, headers=headers)
+                res = requests.post(url=url, headers=headers, timeout=self._http_timeout)
             else:
-                res = requests.delete(url=url, headers=headers)
+                res = requests.delete(url=url, headers=headers, timeout=self._http_timeout)
             if res.status_code == 204:
                 logger.debug("set video watched status successfully")
                 return True
@@ -464,7 +492,7 @@ class Emby(Media):
                 "Header": header,
                 "TimeoutMs": timeout_ms
             }
-            res = requests.post(url=url, headers=headers, json=body)
+            res = requests.post(url=url, headers=headers, json=body, timeout=self._command_timeout)
             if res.status_code == 204:
                 logger.debug("send message successfully")
                 return True
@@ -473,10 +501,11 @@ class Emby(Media):
         except Exception as e:
             logger.error(f"Exception during send message: {e}")
         return False
-        
+
     def _run_player(self):
         """
         调用player播放器
+        :return:
         """
         if self._player is None:
             logger.error("no player is ready")
@@ -488,9 +517,17 @@ class Emby(Media):
             return False
         for block_session in self._block_sessions:
             self._session_playing_stop(block_session)
-        return self._player.play(self._play_item["Path"], self._play_item["Container"],
-                                 self.on_message, self.on_play_begin,
-                                 self.on_play_in_progress, self.on_play_end)
+        try:
+            return self._player.play(self._play_item["Path"], self._play_item["Container"],
+                                     self.on_message, self.on_play_begin,
+                                     self.on_play_in_progress, self.on_play_end)
+        except Exception as e:
+            logger.error(f"Player raised exception: {e}")
+            # 兜底复位，防止监听流程被 _is_playing 卡死
+            self._is_playing = False
+            self._play_item = None
+            return False
+
     def _connect(self):
         """
         连接Emby服务器
@@ -524,10 +561,10 @@ class Emby(Media):
         self._is_playing = True
         # 记录下此时的播放时间
         self._played_info[self._play_item["Id"]] = time.time()
-        for block_session in self._block_sessions:
+        #for block_session in self._block_sessions:
             # # 报告已开始
             # self._session_playing(self._session["Id"])
-            pass
+       #     pass
         # 然后通知tv,av
         if self._tv is not None:
             try:
@@ -557,8 +594,8 @@ class Emby(Media):
         播放结束事件
         :return:
         """
-        # 删掉播放很久的影片信息
         self._is_playing = False
+        # 删掉播放很久的影片信息
         played_info_copy = self._played_info.copy()
         now_time = time.time()
         for item_id, last_played_time in played_info_copy.items():
