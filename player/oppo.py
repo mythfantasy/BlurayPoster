@@ -341,17 +341,15 @@ class Oppo(Player):
         except Exception as e:
             logger.error(f"mount nfs share folder exception, error: {e}")
         return "unexpected error"
-
+        
     def _check_folder_has_bdmv(self, nfs_prefer, path):
         """
         播放bdmv
-        :param nfs_prefer:
-        :param path:
-        :return:
         """
         try:
+            clean_path = path.lstrip("/")
             params = {
-                "folderpath": f"/mnt/nfs1/{path}" if nfs_prefer else f"/mnt/cifs1/{path}",
+                "folderpath": f"/mnt/nfs1/{clean_path}" if nfs_prefer else f"/mnt/cifs1/{clean_path}",
             }
             url = self._http_host + "/checkfolderhasbdmv?" + self.dict_to_url_encoded_json(params)
             res = requests.get(url, timeout=5)
@@ -367,15 +365,13 @@ class Oppo(Player):
     def _play_normal_file(self, nfs_prefer, path):
         """
         播放文件
-        :param nfs_prefer:
-        :param path:
-        :return:
         """
         try:
+            clean_path = path.lstrip("/")
             params = {
-                "path": f"/mnt/nfs1/{path}" if nfs_prefer else f"/mnt/cifs1/{path}",
+                "path": f"/mnt/nfs1/{clean_path}" if nfs_prefer else f"/mnt/cifs1/{clean_path}",
                 "playMode": 0,
-                "extraNetPath": "192.168.88.50",
+                "extraNetPath": "",
                 "appDeviceType": 2,
                 "type": 1,
                 "index": 0
@@ -560,6 +556,7 @@ class Oppo(Player):
             mount_result = self._mount_nfs_shared_folder(sever, folder)
             if mount_result is not True:
                 return on_message("Error", "cannot mount nfs folder, {}".format(mount_result))
+            time.sleep(0.5)  # 等待 OPPO 底层 NFS 挂载就绪，避免立刻起播报错
         else:
             login_result = self._login_samba_with_out_id(sever)
             if login_result is not True:
@@ -592,3 +589,4 @@ class Oppo(Player):
         thread = threading.Thread(target=self._track_play_status)
         thread.daemon = True
         thread.start()
+        return True
