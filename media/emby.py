@@ -268,9 +268,9 @@ class Emby(Media):
                     self._played_info[item_id] = time.time()
                     self._play_item = item
                     logger.info(f"prepare to play this video, path: {path}")
-                    if not self._run_player():
-                        self._played_info.pop(item_id, None)
+                    self._run_player()
                     return
+
                 self._play_item = None
 
     def _get_all_sessions(self):
