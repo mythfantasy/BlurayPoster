@@ -242,12 +242,20 @@ class Emby(Media):
         if self._user_id == data["UserId"]:
             user_data_list = data["UserDataList"]
             user_data = user_data_list[0]
-            # 防止重复播放
-            if (user_data["ItemId"] in self._played_info
-                    and time.time() - self._played_info[user_data["ItemId"]] <= self._repeat_filter_timeout):
+            item_id = user_data["ItemId"]
+            now_time = time.time()
+
+            # 1. 过滤 Emby 服务端在 3 秒内连续推送的双条 UserDataChanged 消息（不弹警告窗）
+            if item_id in self._played_info and now_time - self._played_info[item_id] <= 3:
+                logger.debug(f"Ignore duplicate UserDataChanged within 3s for item: {item_id}")
+                return
+
+            # 2. 防止用户短时间内重复点播同一部影片
+            if item_id in self._played_info and now_time - self._played_info[item_id] <= self._repeat_filter_timeout:
                 self.on_message("Warning", "{}s 内不允许播放相同的影片".format(self._repeat_filter_timeout))
                 return
-            item_infos = self._query_item(user_data["ItemId"])
+
+            item_infos = self._query_item(item_id)
             if item_infos is not None and "Items" in item_infos and len(item_infos["Items"]) > 0:
                 for item in item_infos["Items"]:
                     path = item["Path"]
@@ -256,9 +264,12 @@ class Emby(Media):
                     if path.split('.')[-1] in self._exclude_video_ext:
                         logger.info(f"exclude video, path: {path}")
                         continue
+                    # 关键修复：在调用 _run_player() 之前立刻占位记录时间，防止并发的第二条消息穿透
+                    self._played_info[item_id] = time.time()
                     self._play_item = item
                     logger.info(f"prepare to play this video, path: {path}")
-                    self._run_player()
+                    if not self._run_player():
+                        self._played_info.pop(item_id, None)
                     return
                 self._play_item = None
 
@@ -281,20 +292,20 @@ class Emby(Media):
                 for session in result:
                     device_name = session.get("DeviceName")
                     device_id = session.get("DeviceId")
-                    if device_name in self._block_devices:
+                    # 仅当目标设备确实正在播放（存在 NowPlayingItem）时才加入拦截列表，避免在详情页多按一次 Back
+                    if device_name in self._block_devices and session.get("NowPlayingItem") is not None:
                         self._block_sessions.append(session)
                     elif device_id == self._device_id and session.get("Client") == self._client:
                         self._session = session
                     elif device_name == self._device and self._session is None:
                         self._session = session
-                if len(self._block_sessions) < len(self._block_devices):
-                    logger.warning("not all block devices find their sessions")
                 return True
             else:
                 logger.error(f"Failed to get sessions: {res.status_code} {res.text}")
         except Exception as e:
             logger.error(f"Exception during get sessions: {e}")
         return False
+
 
     def _session_playing_stop(self, session):
         """
