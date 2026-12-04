@@ -540,15 +540,12 @@ class Oppo(Player):
         logger.debug("transfer path, from: {}, to: {}".format(media_path, real_path))
         sever, folder, file = self.extract_path_parts(real_path)
         if self._force_mount_path is not None:
-            force_paths = self._force_mount_path if isinstance(self._force_mount_path, list) else [self._force_mount_path]
-            for force_path in force_paths:
-                if force_path and (folder == force_path or folder.startswith(force_path + "/")):
-                    remain_path = folder[len(force_path):]
-                    file = remain_path + "/" + file
-                    file = file.lstrip("/")
-                    folder = force_path
-                    break
+            remain_path = folder[len(self._force_mount_path):]
+            file = remain_path + "/" + file
+            file = file.lstrip("/")
+            folder = self._force_mount_path
         logger.debug("curt path, sever: {}, folder:  {}, file: {}".format(sever, folder, file))
+
         if self._use_nfs is True:
             login_result = self._login_nfs(sever)
             if login_result is not True:
