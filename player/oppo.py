@@ -371,7 +371,7 @@ class Oppo(Player):
             params = {
                 "path": f"/mnt/nfs1/{clean_path}" if nfs_prefer else f"/mnt/cifs1/{clean_path}",
                 "playMode": 0,
-                "extraNetPath": "",
+                "extraNetPath": "192.168.2.221",
                 "appDeviceType": 2,
                 "type": 1,
                 "index": 0
