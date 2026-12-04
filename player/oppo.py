@@ -83,15 +83,15 @@ class Oppo(Player):
         return urllib.parse.quote(json.dumps(data))
 
     @staticmethod
-    def extract_path_parts(path):
-        # 替换路径分隔符
-        normalized_path = path.replace('\\\\', '\\').replace('\\', '/').replace("//", "/")
-        # 分割路径
-        parts = normalized_path.split('/')
-        # 提取路径部分
-        server = parts[1]
+    def extract_path_parts(path: str):
+        # 统一斜杠并过滤掉所有空段（彻底解决 /// 或缺少前导斜杠的问题）
+        normalized = path.replace("\\", "/")
+        parts = [p for p in normalized.split("/") if p]
+        if len(parts) < 3:
+            raise PlayerException(f"Invalid network path format (expected /server/share/file): {path}")
+        server = parts[0]
         filename = parts[-1]
-        folder = '/'.join(parts[2:-1])
+        folder = "/".join(parts[1:-1])
         return server, folder, filename
 
     def _sign_in(self):
@@ -539,12 +539,15 @@ class Oppo(Player):
         real_path = real_path.replace("//", "/")
         logger.debug("transfer path, from: {}, to: {}".format(media_path, real_path))
         sever, folder, file = self.extract_path_parts(real_path)
-        if self._force_mount_path is not None:
-            remain_path = folder[len(self._force_mount_path):]
-            file = remain_path + "/" + file
-            file = file.lstrip("/")
-            folder = self._force_mount_path
-        logger.debug("curt path, sever: {}, folder:  {}, file: {}".format(sever, folder, file))
+                sever, folder, file = self.extract_path_parts(real_path)
+        if self._force_mount_path:
+            # 清洗配置中可能多余的首尾斜杠
+            clean_force = self._force_mount_path.replace("\\", "/").strip("/")
+            # 仅在路径段完全匹配时才拆分
+            if folder == clean_force or folder.startswith(clean_force + "/"):
+                remain_path = folder[len(clean_force):].lstrip("/")
+                file = f"{remain_path}/{file}" if remain_path else file
+                folder = clean_force
 
         if self._use_nfs is True:
             login_result = self._login_nfs(sever)
