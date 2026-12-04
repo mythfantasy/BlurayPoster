@@ -1,4 +1,6 @@
-修正使用LG WebOS电视时，log中没有按预期正确记录TV client_key的问题，仅编译了linux/arm64版本
+修正使用LG WebOS电视时，log中没有按预期正确记录TV client_key的问题。
+emby for LG TV 不响应原有的stop命令拦截电视自带播放器播放不成功，改为发送back命令拦截。
+修正两个不同NFS地址前半段有重复路径时的会重复替换，导致路径错误的问题
 
 # BlurayPoster
 **给你的蓝光机加上海报墙**
