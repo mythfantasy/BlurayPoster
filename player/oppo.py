@@ -491,7 +491,7 @@ class Oppo(Player):
             #finally:
             #    time.sleep(5)
 
-        def start_before(self, **kwargs):
+    def start_before(self, **kwargs):
         """
         启动前
         :return:
