@@ -555,10 +555,15 @@ class Oppo(Player):
             if login_result is not True:
                 logger.warning(f"login samba without id failed: {login_result}, continue anyway")
                 # 不再 return，继续往下走
+            folder_parts = folder.split("/", 1)
+            smb_share = folder_parts[0]
+            sub_path = folder_parts[1] if len(folder_parts) > 1 else ""
+            logger.debug("smb share: {}, sub path: {}".format(smb_share, sub_path))
+
             used_key = None
             mount_info = ''
             for auth_item in self._auth:
-                mount_result = self._mount_shared_folder(sever, folder, auth_item["Username"], auth_item["Password"])
+                mount_result = self._mount_shared_folder(sever, smb_share, auth_item["Username"], auth_item["Password"])
                 if mount_result is True:
                     used_key = auth_item
                     break
@@ -568,6 +573,9 @@ class Oppo(Player):
                 return on_message("Error", "cannot mount smb folder{}".format(mount_info))
             self._auth.remove(used_key)
             self._auth.append(used_key)
+            if sub_path:
+                file = sub_path + "/" + file
+            logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
 
         if container != "bluray":
             if not self._play_normal_file(self._use_nfs, file):
