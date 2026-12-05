@@ -291,7 +291,7 @@ class Oppo(Player):
         except Exception as e:
             logger.error(f"get share folder failed, error: {e}")
         return None
-
+  
     def _login_nfs(self, host):
         """
         登录nfs
@@ -578,12 +578,27 @@ class Oppo(Player):
                 file = sub_path + "/" + file
             logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
 
+                    logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
+
+        # 辅助内联循环：逐级进入目录刷新 OPPO 缓存
+        def _preload():
+            cur = "/mnt/nfs1" if self._use_nfs else "/mnt/cifs1"
+            self._get_file_list(cur)
+            for p in file.strip("/").split("/")[:-1]:
+                if p:
+                    cur = f"{cur}/{p}"
+                    self._get_file_list(cur)
+
         if container != "bluray":
             if not self._play_normal_file(self._use_nfs, file):
-                return on_message("Error", "cannot play normal file, {}".format(media_path))
+                _preload()
+                if not self._play_normal_file(self._use_nfs, file):
+                    return on_message("Error", "cannot play normal file, {}".format(media_path))
         else:
             if not self._check_folder_has_bdmv(self._use_nfs, file.strip("/")):
-                return on_message("Error", "cannot play bdmv folder, {}".format(media_path))
+                _preload()
+                if not self._check_folder_has_bdmv(self._use_nfs, file.strip("/")):
+                    return on_message("Error", "cannot play bdmv folder, {}".format(media_path))
 
         self._on_message = on_message
         self._on_play_begin = on_play_begin
