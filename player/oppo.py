@@ -576,9 +576,8 @@ class Oppo(Player):
             self._auth.append(used_key)
             if sub_path:
                 file = sub_path + "/" + file
-            logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
 
-                    logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
+            logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
 
         # 辅助内联循环：逐级进入目录刷新 OPPO 缓存
         def _preload():
