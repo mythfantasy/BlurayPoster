@@ -150,7 +150,7 @@ class Oppo(Player):
                     return True
                 else:
                     logger.error(f"login samba failed, reason: {res.text}")
-                    return result["retInfo"]
+                    return result.get("retInfo", f"unknown error, raw={res.text}")
             logger.error(f"login samba failed, reason: {res.text}")
         except Exception as e:
             logger.error(f"login samba exception, error: {e}")
