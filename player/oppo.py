@@ -226,7 +226,8 @@ class Oppo(Player):
         try:
             url = self._http_host + "/getNfsShareFolderlist"
             res = requests.get(url, timeout=5)
-            print(res.text)
+            #print(res.text)
+            logger.debug("raw response: {}".format(res.text))
             b = res.content.rsplit(b'\x01')
             files = []
             num = 1
@@ -267,7 +268,8 @@ class Oppo(Player):
             }
             url = self._http_host + "/getfilelist?" + self.dict_to_url_encoded_json(params)
             res = requests.get(url, timeout=5)
-            print(res.text)
+            #print(res.text)
+            logger.debug("raw response: {}".format(res.text))
             b = res.content.rsplit(b'\x01')
             files = []
             num = 1
