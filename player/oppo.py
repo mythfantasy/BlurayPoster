@@ -178,7 +178,7 @@ class Oppo(Player):
                     return True
                 else:
                     logger.error(f"mount samba shared folder failed, reason: {res.text}")
-                    return result["retInfo"]
+                    return result.get("retInfo", f"unknown error, raw={res.text}")
             logger.error(f"mount samba shared folder failed, reason: {res.text}")
         except Exception as e:
             logger.error(f"mount samba shared folder exception, error: {e}")
@@ -309,7 +309,7 @@ class Oppo(Player):
                     return True
                 else:
                     logger.error(f"login nfs failed, reason: {res.text}")
-                    return result["retInfo"]
+                    return result.get("retInfo", f"unknown error, raw={res.text}")
             logger.error(f"login nfs failed, reason: {res.text}")
         except Exception as e:
             logger.error(f"login nfs exception, error: {e}")
@@ -336,7 +336,7 @@ class Oppo(Player):
                     return True
                 else:
                     logger.error(f"mount nfs share folder failed, reason: {res.text}")
-                    return result["retInfo"]
+                    return result.get("retInfo", f"unknown error, raw={res.text}")
             logger.error(f"mount nfs share folder failed, reason: {res.text}")
         except Exception as e:
             logger.error(f"mount nfs share folder exception, error: {e}")
@@ -553,7 +553,8 @@ class Oppo(Player):
         else:
             login_result = self._login_samba_with_out_id(sever)
             if login_result is not True:
-                return on_message("Error", "cannot login smb, {}".format(login_result))
+                logger.warning(f"login samba without id failed: {login_result}, continue anyway")
+                # 不再 return，继续往下走
             used_key = None
             mount_info = ''
             for auth_item in self._auth:
