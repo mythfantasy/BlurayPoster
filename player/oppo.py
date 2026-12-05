@@ -196,7 +196,8 @@ class Oppo(Player):
             files = []
             num = 1
             for c in b:
-                if c.find(b'\x02') == -1:
+                c = c.split(b'\x02')[0]
+                if True:
                     index = 0
                     ult = 0
                     d = c
