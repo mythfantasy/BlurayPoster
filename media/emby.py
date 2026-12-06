@@ -605,13 +605,16 @@ class Emby(Media):
         播放结束事件
         :return:
         """
-        self._is_playing = False
+        #self._is_playing = False
         # 删掉播放很久的影片信息
         played_info_copy = self._played_info.copy()
         now_time = time.time()
         for item_id, last_played_time in played_info_copy.items():
             if now_time - last_played_time > self._repeat_filter_timeout:
                 self._played_info.pop(item_id)
+        # 2. 【新增这两行】在标记已观看前，重新记录当前影片的结束时间，防止触发二次起播
+        if self._play_item is not None:
+            self._played_info[self._play_item["Id"]] = time.time()
         # 报告结束
         position_ticks = kwargs["position_ticks"]
         total_ticks = kwargs["total_ticks"]
@@ -635,6 +638,7 @@ class Emby(Media):
             except Exception as e:
                 logger.error(f"Exception during av play end: {e}")
         self._play_item = None
+        self._is_playing = False  # 3. 【移到这里】放到方法最后一行再复位
 
     def start_before(self, **kwargs):
         # 初始化启动其他设备
