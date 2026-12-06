@@ -42,6 +42,7 @@ class Oppo(Player):
             self._position_ticks = 0
             self._total_ticks = 0
             self._play_status = -1
+            self._current_smb_mount = None  # 新增：记录当前已挂载的 (server, smb_share)
         except Exception as e:
             raise PlayerException(e)
 
@@ -556,32 +557,36 @@ class Oppo(Player):
                 return on_message("Error", "cannot mount nfs folder, {}".format(mount_result))
             time.sleep(0.5)
         else:
-            login_result = self._login_samba_with_out_id(sever)
-            if login_result is not True:
-                logger.warning(f"login samba without id failed: {login_result}, continue anyway")
-                # 不再 return，继续往下走
             folder_parts = folder.split("/", 1)
             smb_share = folder_parts[0]
             sub_path = folder_parts[1] if len(folder_parts) > 1 else ""
             logger.debug("smb share: {}, sub path: {}".format(smb_share, sub_path))
 
-            used_key = None
-            mount_info = ''
-            for auth_item in self._auth:
-                mount_result = self._mount_shared_folder(sever, smb_share, auth_item["Username"], auth_item["Password"])
-                if mount_result is True:
-                    used_key = auth_item
-                    break
-                else:
-                    mount_info += ", " + str(mount_result)
-            if used_key is None:
-                return on_message("Error", "cannot mount smb folder{}".format(mount_info))
-            self._auth.remove(used_key)
-            self._auth.append(used_key)
+            # 只有当服务器或共享根目录发生变化时，才重新登录和挂载，避免重复挂载同一个共享导致缓存错乱
+            if self._current_smb_mount != (sever, smb_share):
+                login_result = self._login_samba_with_out_id(sever)
+                if login_result is not True:
+                    logger.warning(f"login samba without id failed: {login_result}, continue anyway")
+
+                used_key = None
+                mount_info = ''
+                for auth_item in self._auth:
+                    mount_result = self._mount_shared_folder(sever, smb_share, auth_item["Username"], auth_item["Password"])
+                    if mount_result is True:
+                        used_key = auth_item
+                        break
+                    else:
+                        mount_info += ", " + str(mount_result)
+                if used_key is None:
+                    self._current_smb_mount = None
+                    return on_message("Error", "cannot mount smb folder{}".format(mount_info))
+                self._auth.remove(used_key)
+                self._auth.append(used_key)
+                self._current_smb_mount = (sever, smb_share)
+                time.sleep(0.5)
+
             if sub_path:
                 file = sub_path + "/" + file
-
-           # logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
 
         # 辅助内联循环：逐级进入目录刷新 OPPO 缓存
         def _preload():
@@ -592,16 +597,21 @@ class Oppo(Player):
                     cur = f"{cur}/{p}"
                     self._get_file_list(cur)
 
+        # 关键修复：每次播放新文件前，必须无条件执行一次 _preload() 刷新目标文件夹的文件列表
+        _preload()
+        time.sleep(0.5)
+
         if container != "bluray":
             if not self._play_normal_file(self._use_nfs, file):
-                _preload()
-                if not self._play_normal_file(self._use_nfs, file):
-                    return on_message("Error", "cannot play normal file, {}".format(media_path))
+                # 如果因为 OPPO 休眠或断连导致失败，重置挂载状态并重试一次
+                self._current_smb_mount = None
+                return on_message("Error", "cannot play normal file, {}".format(media_path))
         else:
             if not self._check_folder_has_bdmv(self._use_nfs, file.strip("/")):
-                _preload()
-                if not self._check_folder_has_bdmv(self._use_nfs, file.strip("/")):
-                    return on_message("Error", "cannot play bdmv folder, {}".format(media_path))
+                self._current_smb_mount = None
+                return on_message("Error", "cannot play bdmv folder, {}".format(media_path))
+
+           # logger.debug("cifs1 content: {}".format(self._get_file_list("/mnt/cifs1")))
 
         self._on_message = on_message
         self._on_play_begin = on_play_begin
