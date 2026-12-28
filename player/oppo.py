@@ -156,7 +156,6 @@ class Oppo(Player):
         except Exception as e:
             logger.error(f"login samba exception, error: {e}")
         return "unexpected error"
-
     def _mount_shared_folder(self, host, folder, username, password):
         """
         挂载smb目录
@@ -184,6 +183,34 @@ class Oppo(Player):
         except Exception as e:
             logger.error(f"mount samba shared folder exception, error: {e}")
         return "unexpected error"
+        
+    def _send_remote_key(self, key_name: str):
+        """
+        发送 OPPO 虚拟遥控器按键指令（如 HOME），强制退出文件浏览层释放 SMB 句柄
+        """
+        try:
+            params = {"key": key_name}
+            url = self._http_host + "/sendremotekey?" + self.dict_to_url_encoded_json(params)
+            res = requests.get(url, timeout=5)
+            logger.debug(f"send remote key {key_name} result: {res.text}")
+        except Exception as e:
+            logger.error(f"send remote key {key_name} exception: {e}")
+
+    def _unmount_shared_folder(self, host, folder):
+        """
+        主动卸载 OPPO 已挂载的 SMB 共享目录
+        """
+        try:
+            params = {
+                "server": host,
+                "folder": folder
+            }
+            url = self._http_host + "/unmountSharedFolder?" + self.dict_to_url_encoded_json(params)
+            res = requests.get(url, timeout=5)
+            logger.debug(f"unmount smb shared folder result: {res.text}")
+        except Exception as e:
+            logger.error(f"unmount smb shared folder exception: {e}")
+
 
     def _get_samba_share_folder_list(self):
         """
@@ -477,9 +504,19 @@ class Oppo(Player):
             last_qry_time = time.time()
         # 报告已结束
         self._on_play_end(position_ticks=self._position_ticks, total_ticks=self._total_ticks)
+
+        # 【新增】SMB 模式下，播放结束时主动退回主界面并卸载挂载，彻底释放smbd 文件锁
+        if not self._use_nfs and self._current_smb_mount is not None:
+            sever, smb_share = self._current_smb_mount
+            self._send_remote_key("HOME")
+            time.sleep(0.5)
+            self._unmount_shared_folder(sever, smb_share)
+            self._current_smb_mount = None
+
         self._position_ticks = 0
         self._total_ticks = 0
         self._play_status = -1
+
 
     def _wait_for_get_device_list(self):
         """
